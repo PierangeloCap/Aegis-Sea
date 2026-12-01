@@ -1,13 +1,13 @@
-package com.aegis.vessel.service;
+package com.aegis.vessel;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-public class ServiceApplication {
+public class VesselServiceApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(ServiceApplication.class, args);
+		SpringApplication.run(VesselServiceApplication.class, args);
 	}
 
 }
