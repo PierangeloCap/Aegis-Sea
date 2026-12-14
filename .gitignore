@@ -4,7 +4,6 @@ target/
 *.jar
 *.war
 !**/src/main/**/target/
-.mvn/
 !**/src/test/**/target/
 
 # IDE
