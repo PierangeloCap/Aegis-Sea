@@ -9,9 +9,11 @@ services:
       POSTGRES_USER: aegis_user
       POSTGRES_PASSWORD: aegis_pass
     ports:
-      - "5433:5432"   # porta 5433 sull'host per evitare conflitti
+      - "5433:5432"   # porta 5433 sull'host per dev locale
     volumes:
       - auth-db-data:/var/lib/postgresql/data
+    networks:
+      - aegis-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aegis_user -d auth_db"]
       interval: 10s
@@ -27,10 +29,12 @@ services:
       POSTGRES_USER: aegis_user
       POSTGRES_PASSWORD: aegis_pass
     ports:
-      - "5434:5432"   # porta 5434 sull'host
+      - "5434:5432"   # porta 5434 sull'host per dev locale
     volumes:
       - vessel-db-data:/var/lib/postgresql/data
       - ./docker/postgres/init-postgis.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - aegis-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aegis_user -d vessel_db"]
       interval: 10s
@@ -46,16 +50,160 @@ services:
       POSTGRES_USER: aegis_user
       POSTGRES_PASSWORD: aegis_pass
     ports:
-      - "5435:5432"   # porta 5435 sull'host
+      - "5435:5432"   # porta 5435 sull'host per dev locale
     volumes:
       - ops-db-data:/var/lib/postgresql/data
+    networks:
+      - aegis-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aegis_user -d ops_db"]
       interval: 10s
       timeout: 5s
       retries: 5
 
+  # ─── MICROSERVIZIO AUTH (8081 — solo rete interna) ───────────
+  auth-service:
+    build:
+      context: ./auth-service
+    container_name: aegis-auth-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_USERNAME: aegis_user
+      DB_PASSWORD: aegis_pass
+      JWT_SECRET: ${JWT_SECRET:-4165676973536561537570657253656372657456657279536563757265323032}
+    depends_on:
+      auth-db:
+        condition: service_healthy
+    networks:
+      - aegis-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─── MICROSERVIZIO VESSEL + STOMP (8082 — solo rete interna) ─
+  vessel-service:
+    build:
+      context: ./vessel-service
+    container_name: aegis-vessel-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_USERNAME: aegis_user
+      DB_PASSWORD: aegis_pass
+    depends_on:
+      vessel-db:
+        condition: service_healthy
+    networks:
+      - aegis-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─── MICROSERVIZIO MISSION (8083 — solo rete interna) ────────
+  mission-service:
+    build:
+      context: ./mission-service
+    container_name: aegis-mission-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_USERNAME: aegis_user
+      DB_PASSWORD: aegis_pass
+    depends_on:
+      ops-db:
+        condition: service_healthy
+    networks:
+      - aegis-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─── MICROSERVIZIO AUDIT (8084 — solo rete interna) ──────────
+  audit-service:
+    build:
+      context: ./audit-service
+    container_name: aegis-audit-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_USERNAME: aegis_user
+      DB_PASSWORD: aegis_pass
+    depends_on:
+      ops-db:
+        condition: service_healthy
+    networks:
+      - aegis-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─── API GATEWAY (8080 — esposto anche per debug/Actuator) ───
+  api-gateway:
+    build:
+      context: ./api-gateway
+    container_name: aegis-api-gateway
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      JWT_SECRET: ${JWT_SECRET:-4165676973536561537570657253656372657456657279536563757265323032}
+    ports:
+      - "8080:8080"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      vessel-service:
+        condition: service_healthy
+      mission-service:
+        condition: service_healthy
+      audit-service:
+        condition: service_healthy
+    networks:
+      - aegis-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─── FRONTEND ANGULAR 22 + NGINX (80 — entrypoint unico) ─────
+  frontend:
+    build:
+      context: ./frontend
+    container_name: aegis-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - aegis-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost/ > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 volumes:
   auth-db-data:
   vessel-db-data:
   ops-db-data:
+
+networks:
+  aegis-net:
+    driver: bridge
