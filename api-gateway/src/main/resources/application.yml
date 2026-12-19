@@ -1,0 +1,73 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          globalcors:
+            add-to-simple-url-handler-mapping: true
+            cors-configurations:
+              '[/**]':
+                allowedOriginPatterns:
+                  - "http://localhost:4200"
+                  - "http://localhost:*"
+                  - "http://127.0.0.1:*"
+                allowedMethods:
+                  - GET
+                  - POST
+                  - PUT
+                  - DELETE
+                  - OPTIONS
+                allowedHeaders:
+                  - "*"
+                allowCredentials: true
+                maxAge: 3600
+
+          routes:
+            # 1) Auth Service (pubblico: login/register)
+            - id: auth-service
+              uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/auth/**
+
+            # 2) Vessel Service REST (mappa, navi, zone, regia demo)
+            - id: vessel-service-rest
+              uri: ${VESSEL_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/vessels/**, /api/zones/**, /api/demo/**
+
+            # 3) Vessel Service WebSocket STOMP (/ws e /ws-sockjs)
+            - id: vessel-service-ws
+              uri: ${VESSEL_WS_URL:ws://localhost:8082}
+              predicates:
+                - Path=/ws/**, /ws-sockjs/**
+
+            # 4) Mission Service (intercettazioni, missioni, asset tattici)
+            - id: mission-service
+              uri: ${MISSION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/missions/**, /api/assets/**
+
+            # 5) Audit Service (registro append-only)
+            - id: audit-service
+              uri: ${AUDIT_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/audit/**
+
+# Stesso segreto HEX 256-bit di auth-service (in prod sovrascritto da JWT_SECRET)
+jwt:
+  secret: "${JWT_SECRET:4165676973536561537570657253656372657456657279536563757265323032}"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      show-details: always
