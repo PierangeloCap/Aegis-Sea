@@ -45,6 +45,11 @@ body {
   font-family: 'Segoe UI', system-ui, sans-serif;
 }
 
+/* Filtro dark naval radar SOLO sulle tile di sfondo (non altera colori di navi e poligoni) */
+.leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(95%) saturate(55%);
+}
+
 /* Scrollbar scure */
 ::-webkit-scrollbar {
   width: 6px;

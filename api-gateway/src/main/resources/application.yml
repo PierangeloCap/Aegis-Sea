@@ -68,6 +68,13 @@ management:
     web:
       exposure:
         include: health,info,gateway
+      cors:
+        allowed-origin-patterns:
+          - "http://localhost:4200"
+          - "http://localhost:*"
+          - "http://127.0.0.1:*"
+        allowed-methods: GET,OPTIONS
+        allowed-headers: "*"
   endpoint:
     health:
       show-details: always
