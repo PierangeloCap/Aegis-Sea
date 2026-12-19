@@ -1,0 +1,253 @@
+<div class="c2-shell">
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="pulse" [class.offline]="!stream.connected()"></span>
+      <strong>AEGIS-SEA</strong>
+      <span class="tag mono">{{ stream.connected() ? 'STOMP LIVE' : 'WS OFFLINE' }}</span>
+    </div>
+
+    <nav class="nav-tabs">
+      <button [class.active]="activeTab() === 'map'" (click)="setTab('map')">
+        Mappa Tattica ({{ stream.vessels().length }})
+      </button>
+      <button [class.active]="activeTab() === 'missions'" (click)="setTab('missions')">
+        Missioni &amp; Asset ({{ missions().length }})
+      </button>
+      @if (auth.canViewAudit()) {
+        <button [class.active]="activeTab() === 'audit'" (click)="setTab('audit')">
+          Audit Log
+        </button>
+      }
+    </nav>
+
+    <div class="status-area">
+      <!-- Widget /actuator/health -->
+      <div class="health-pill mono" [class.up]="gatewayHealth() === 'UP'" [class.down]="gatewayHealth() === 'DOWN'">
+        <span class="dot"></span>
+        GW {{ gatewayHealth() }}
+      </div>
+
+      @if (auth.currentUser(); as user) {
+        <div class="user-badge">
+          <span>{{ user.fullName }}</span>
+          <strong class="role-chip mono">{{ user.role }}</strong>
+        </div>
+      }
+
+      <button class="logout-btn" (click)="auth.logout()">Esci</button>
+    </div>
+  </header>
+
+  @if (toast(); as t) {
+    <div class="toast" [class.err]="t.type === 'err'">{{ t.text }}</div>
+  }
+
+  <!-- TAB 1: MAPPA TATTICA (sempre montata per preservare l'istanza Leaflet) -->
+  <section class="map-workspace" [class.hidden]="activeTab() !== 'map'">
+    <div class="map-column">
+      <div #mapContainer class="leaflet-host"></div>
+
+      <!-- Pannello Regia Demo -->
+      <div class="demo-bar">
+        <span class="demo-label mono">REGIA DEMO:</span>
+        <button class="btn-demo cyan" (click)="triggerDemo('traffic')">+ Aggiungi Traffico</button>
+        <button class="btn-demo red" (click)="triggerDemo('intrusion')">! Simula Intrusione</button>
+        <button class="btn-demo amber" (click)="triggerDemo('distress')">⚠ Simula Avaria</button>
+      </div>
+    </div>
+
+    <aside class="side-column">
+      <!-- Dettaglio vettore selezionato + Intercettazione COMMANDER -->
+      <div class="panel">
+        <h3>Vettore Selezionato</h3>
+        @if (selectedVessel(); as v) {
+          <div class="kv mono">
+            <span>{{ v.name }} ({{ v.flag }})</span>
+            <span class="status-tag" [attr.data-status]="v.status">{{ v.status }}</span>
+          </div>
+          <p class="meta mono">
+            MMSI {{ v.mmsi }} · {{ v.type }}<br />
+            {{ v.latitude | number:'1.3-3' }}N, {{ v.longitude | number:'1.3-3' }}E ·
+            {{ v.speedKnots | number:'1.1-1' }} kn · {{ v.headingDegrees | number:'1.0-0' }}°
+          </p>
+
+          @if (auth.isCommander()) {
+            <div class="intercept-box">
+              <select [(ngModel)]="selectedAssetId">
+                <option [ngValue]="null">Auto-assegna asset più veloce</option>
+                @for (a of availableAssets(); track a.id) {
+                  <option [ngValue]="a.id">{{ a.callsign }} — {{ a.name }} ({{ a.maxSpeedKnots }} kn)</option>
+                }
+              </select>
+              <input type="text" [(ngModel)]="interceptNotes" placeholder="Note operative (opzionale)" />
+              <button class="btn-intercept" (click)="authorizeInterception()">
+                Autorizza Intercettazione
+              </button>
+            </div>
+          } @else {
+            <p class="rbac-hint">Clearance sola lettura: solo COMMANDER può autorizzare intercettazioni.</p>
+          }
+        } @else {
+          <p class="muted">Clicca una nave sulla mappa per ispezionarla o lanciare un'intercettazione.</p>
+        }
+      </div>
+
+      <!-- Feed Allarmi Real-Time -->
+      <div class="panel grow">
+        <div class="panel-head">
+          <h3>Allarmi Geofencing ({{ stream.alerts().length }})</h3>
+          @if (stream.alerts().length > 0) {
+            <button class="link-btn" (click)="stream.clearAlerts()">Pulisci</button>
+          }
+        </div>
+        <div class="scroll-list">
+          @for (alert of stream.alerts(); track $index) {
+            <div class="alert-item" [attr.data-risk]="alert.riskLevel">
+              <div class="alert-top">
+                <strong>{{ alert.vesselName }}</strong>
+                <span class="mono">{{ alert.riskLevel }}</span>
+              </div>
+              <p>{{ alert.message }}</p>
+              <small class="mono">{{ alert.zoneName }} · {{ alert.timestamp | date:'HH:mm:ss' }}</small>
+            </div>
+          } @empty {
+            <p class="muted">Nessun allarme attivo. Usa "Simula Intrusione" per testare PostGIS ST_Contains.</p>
+          }
+        </div>
+      </div>
+
+      <!-- Lista rapida navi -->
+      <div class="panel">
+        <h3>Vettori Tracciati ({{ stream.vessels().length }})</h3>
+        <div class="scroll-list compact">
+          @for (v of stream.vessels(); track v.mmsi) {
+            <button class="vessel-row" (click)="focusVessel(v)">
+              <span>{{ v.name }}</span>
+              <span class="status-tag mono" [attr.data-status]="v.status">{{ v.status }}</span>
+            </button>
+          }
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- TAB 2: MISSIONI & ASSET -->
+  @if (activeTab() === 'missions') {
+    <section class="content-workspace">
+      <div class="panel">
+        <h3>Ordini Operativi &amp; Intercettazioni</h3>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Codice</th>
+              <th>Bersaglio</th>
+              <th>Asset</th>
+              <th>Priorità</th>
+              <th>Stato</th>
+              <th>Autorizzata da</th>
+              @if (auth.isCommander()) { <th>Azioni</th> }
+            </tr>
+          </thead>
+          <tbody>
+            @for (m of missions(); track m.id) {
+              <tr>
+                <td class="mono">{{ m.missionCode }}</td>
+                <td>{{ m.targetVesselName }} <small class="mono">({{ m.targetVesselMmsi }})</small></td>
+                <td>{{ m.asset.callsign }} — {{ m.asset.name }}</td>
+                <td class="mono">{{ m.priority }}</td>
+                <td><span class="status-tag mono" [attr.data-status]="m.status">{{ m.status }}</span></td>
+                <td class="mono">{{ m.authorizedByEmail }}</td>
+                @if (auth.isCommander()) {
+                  <td class="actions-cell">
+                    @if (m.status === 'AUTHORIZED') {
+                      <button class="mini-btn" (click)="changeMissionStatus(m, 'IN_PROGRESS')">Avvia</button>
+                    }
+                    @if (m.status === 'AUTHORIZED' || m.status === 'IN_PROGRESS') {
+                      <button class="mini-btn ok" (click)="changeMissionStatus(m, 'COMPLETED')">Completa</button>
+                      <button class="mini-btn danger" (click)="changeMissionStatus(m, 'ABORTED')">Annulla</button>
+                    }
+                  </td>
+                }
+              </tr>
+            } @empty {
+              <tr><td colspan="7" class="muted">Nessuna missione registrata su ops_db.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <h3>Flotta Asset Tattici ({{ assets().length }})</h3>
+        <div class="assets-grid">
+          @for (a of assets(); track a.id) {
+            <div class="asset-card">
+              <div class="kv">
+                <strong class="mono">{{ a.callsign }}</strong>
+                <span class="status-tag mono" [attr.data-status]="a.status">{{ a.status }}</span>
+              </div>
+              <p>{{ a.name }}</p>
+              <small class="mono">{{ a.type }} · {{ a.baseLocation }} · {{ a.maxSpeedKnots }} kn</small>
+            </div>
+          }
+        </div>
+      </div>
+    </section>
+  }
+
+  <!-- TAB 3: AUDIT LOG (solo COMMANDER e SUPER_ADMIN) -->
+  @if (activeTab() === 'audit' && auth.canViewAudit()) {
+    <section class="content-workspace">
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Registro Audit Append-Only (UTC)</h3>
+          <div class="filter-bar">
+            <input type="text" [(ngModel)]="auditActionFilter" placeholder="Filtra azione..." />
+            <select [(ngModel)]="auditOutcomeFilter">
+              <option value="">Tutti gli esiti</option>
+              <option value="SUCCESS">SUCCESS</option>
+              <option value="DENIED">DENIED</option>
+              <option value="FAILURE">FAILURE</option>
+            </select>
+            <button class="mini-btn" (click)="loadAudit(0)">Filtra</button>
+          </div>
+        </div>
+
+        @if (auditPage(); as page) {
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>UTC Timestamp</th>
+                <th>Utente / Ruolo</th>
+                <th>Azione</th>
+                <th>Risorsa</th>
+                <th>Esito</th>
+                <th>Dettagli</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of page.content; track row.id) {
+                <tr>
+                  <td class="mono">{{ row.timestamp | date:'yyyy-MM-dd HH:mm:ss' }}</td>
+                  <td class="mono">{{ row.userEmail || 'anonymous' }} ({{ row.userRole }})</td>
+                  <td class="mono">{{ row.action }}</td>
+                  <td class="mono">{{ row.resourceType || '-' }} {{ row.resourceId || '' }}</td>
+                  <td><span class="status-tag mono" [attr.data-status]="row.outcome">{{ row.outcome }}</span></td>
+                  <td>{{ row.details || '-' }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="muted">Nessun evento di audit presente.</td></tr>
+              }
+            </tbody>
+          </table>
+
+          <div class="pager">
+            <button class="mini-btn" [disabled]="page.first" (click)="loadAudit(auditPageIndex() - 1)">Precedente</button>
+            <span class="mono">Pagina {{ page.page + 1 }} / {{ page.totalPages || 1 }} ({{ page.totalElements }} record)</span>
+            <button class="mini-btn" [disabled]="page.last" (click)="loadAudit(auditPageIndex() + 1)">Successiva</button>
+          </div>
+        }
+      </div>
+    </section>
+  }
+</div>
