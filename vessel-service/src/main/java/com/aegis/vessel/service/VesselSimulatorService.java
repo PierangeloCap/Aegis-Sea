@@ -255,6 +255,48 @@ public class VesselSimulatorService {
         return VesselDto.of(saved);
     }
 
+    /**
+     * Risolve un'emergenza o un'intrusione al completamento di una missione:
+     * - se dentro una zona interdetta PostGIS, scorta la nave in acque sicure fuori
+     * dal poligono;
+     * - se ferma in avaria, ripristina i motori a velocità di crociera;
+     * - riporta lo stato a NORMAL (verde) e trasmette subito l'aggiornamento su
+     * STOMP.
+     */
+    @Transactional
+    public VesselDto resolveVessel(Long id) {
+        Vessel vessel = vesselRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Nave non trovata con id: " + id));
+
+        if (geofencingService.evaluateVesselPosition(vessel).isPresent()) {
+            double currentLat = vessel.getLocation().getY();
+            double currentLon = vessel.getLocation().getX();
+            // Se vicino al bordo nord (es. Golfo di Taranto), scorta verso sud; altrimenti
+            // verso nord
+            boolean escortSouth = currentLat > 39.0;
+            double safeLat = escortSouth ? currentLat - 0.55 : currentLat + 0.55;
+            vessel.setLocation(geofencingService.createPoint(safeLat, currentLon));
+            vessel.setHeadingDegrees(escortSouth ? 180.0 : 0.0);
+        }
+
+        vessel.setStatus(Vessel.VesselStatus.NORMAL);
+        if (vessel.getSpeedKnots() < 1.0) {
+            vessel.setSpeedKnots(12.5);
+        }
+
+        Vessel saved = vesselRepository.save(vessel);
+
+        List<VesselDto> payload = vesselRepository.findAll().stream()
+                .map(VesselDto::of)
+                .toList();
+        messagingTemplate.convertAndSend("/topic/vessels", payload);
+
+        log.info("✅ Risoluzione completata per {} (MMSI {}): stato NORMAL, velocità {} kn",
+                saved.getName(), saved.getMmsi(), saved.getSpeedKnots());
+        return VesselDto.of(saved);
+    }
+
     // ── HELPER PRIVATI ──────────────────────────────────────────────────────
 
     private void advanceVesselPosition(Vessel vessel) {

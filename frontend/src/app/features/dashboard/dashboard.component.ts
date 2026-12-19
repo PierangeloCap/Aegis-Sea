@@ -27,6 +27,13 @@ import { VesselStreamService } from '../../core/services/vessel-stream.service';
 
 type ActiveTab = 'map' | 'missions' | 'audit';
 
+interface MissionOverlay {
+  routeLine: L.Polyline;
+  targetRing: L.CircleMarker;
+  assetMarker: L.CircleMarker;
+  progress: number; // 0 = in base (AUTHORIZED), 0..1 = in volo/navigazione (IN_PROGRESS), 1 = ON TARGET
+}
+
 @Component({
   selector: 'app-dashboard',
   standalone: true,
@@ -43,8 +50,10 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private map: L.Map | null = null;
   private readonly vesselMarkers = new Map<string, L.CircleMarker>();
+  private readonly missionOverlays = new Map<number, MissionOverlay>();
   private readonly zoneLayers: L.Polygon[] = [];
   private healthTimer: ReturnType<typeof setInterval> | null = null;
+  private interceptTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly activeTab = signal<ActiveTab>('map');
   readonly gatewayHealth = signal<'UP' | 'DOWN' | 'CHECKING'>('CHECKING');
@@ -64,7 +73,9 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   constructor() {
     effect(() => {
       const list = this.stream.vessels();
+      const activeMissions = this.missions();
       this.syncVesselMarkers(list);
+      this.syncMissionOverlays(activeMissions, list);
 
       const current = this.selectedVessel();
       if (current) {
@@ -79,6 +90,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   ngOnInit(): void {
     this.pollHealth();
     this.healthTimer = setInterval(() => this.pollHealth(), 15000);
+    this.interceptTimer = setInterval(() => this.advanceInterceptors(), 250);
 
     this.api.getVessels().subscribe({
       next: (list) => this.stream.setInitialVessels(list),
@@ -98,11 +110,15 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
     this.initMap();
     this.renderZones(this.zones());
     this.syncVesselMarkers(this.stream.vessels());
+    this.syncMissionOverlays(this.missions(), this.stream.vessels());
   }
 
   ngOnDestroy(): void {
     if (this.healthTimer) {
       clearInterval(this.healthTimer);
+    }
+    if (this.interceptTimer) {
+      clearInterval(this.interceptTimer);
     }
     this.stream.disconnect();
     this.map?.remove();
@@ -170,8 +186,30 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   changeMissionStatus(mission: Mission, status: MissionStatus): void {
     this.api.updateMissionStatus(mission.id, status).subscribe({
       next: () => {
-        this.showToast(`Missione ${mission.missionCode} -> ${status}`, 'ok');
         this.loadMissionsAndAssets();
+        if (status === 'IN_PROGRESS') {
+          this.showToast(`Missione ${mission.missionCode} avviata (${mission.asset.callsign})`, 'ok');
+          this.setTab('map');
+          const target = this.stream.vessels().find((v) => v.mmsi === mission.targetVesselMmsi);
+          if (target) {
+            this.focusVessel(target);
+          }
+        } else if (status === 'COMPLETED') {
+          this.api.resolveVessel(mission.targetVesselId).subscribe({
+            next: (resolved) => {
+              this.showToast(
+                `Missione ${mission.missionCode} completata: ${resolved.name} ripristinata (NORMAL)`,
+                'ok'
+              );
+              this.setTab('map');
+              this.focusVessel(resolved);
+            },
+            error: () =>
+              this.showToast(`Missione ${mission.missionCode} -> COMPLETED`, 'ok'),
+          });
+        } else {
+          this.showToast(`Missione ${mission.missionCode} -> ${status}`, 'ok');
+        }
       },
       error: (err) => this.showToast(err?.error?.error || 'Aggiornamento stato fallito', 'err'),
     });
@@ -289,6 +327,156 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
         this.vesselMarkers.delete(mmsi);
       }
     }
+  }
+
+  private syncMissionOverlays(missions: Mission[], vessels: Vessel[]): void {
+    if (!this.map) {
+      return;
+    }
+
+    const activeIds = new Set<number>();
+
+    for (const mission of missions) {
+      if (mission.status !== 'AUTHORIZED' && mission.status !== 'IN_PROGRESS') {
+        continue;
+      }
+
+      const target = vessels.find((v) => v.mmsi === mission.targetVesselMmsi);
+      if (!target) {
+        continue;
+      }
+
+      activeIds.add(mission.id);
+      const base = this.resolveBaseCoords(mission.asset.baseLocation);
+      const targetPos: L.LatLngTuple = [target.latitude, target.longitude];
+      const color = mission.status === 'IN_PROGRESS' ? '#a855f7' : '#f59e0b';
+      const existing = this.missionOverlays.get(mission.id);
+
+      if (existing) {
+        if (mission.status === 'AUTHORIZED') {
+          existing.progress = 0;
+        }
+        const assetPos = this.interpolatePos(base, targetPos, existing.progress);
+        existing.routeLine.setLatLngs([assetPos, targetPos]);
+        existing.routeLine.setStyle({ color });
+        existing.targetRing.setLatLng(targetPos);
+        existing.targetRing.setStyle({ color });
+        existing.assetMarker.setLatLng(assetPos);
+        existing.assetMarker.setStyle({ fillColor: color });
+        existing.assetMarker.setTooltipContent(this.buildAssetLabel(mission, existing.progress));
+      } else {
+        const initialProgress = mission.status === 'IN_PROGRESS' ? 0.05 : 0;
+        const assetPos = this.interpolatePos(base, targetPos, initialProgress);
+
+        const routeLine = L.polyline([assetPos, targetPos], {
+          color,
+          weight: 2,
+          dashArray: '6 6',
+          opacity: 0.85,
+          interactive: false,
+        }).addTo(this.map);
+
+        const targetRing = L.circleMarker(targetPos, {
+          radius: 13,
+          color,
+          fill: false,
+          weight: 2,
+          dashArray: '4 3',
+          interactive: false,
+        }).addTo(this.map);
+
+        const assetMarker = L.circleMarker(assetPos, {
+          radius: 7,
+          color: '#ffffff',
+          fillColor: color,
+          fillOpacity: 1,
+          weight: 2,
+        })
+          .bindTooltip(this.buildAssetLabel(mission, initialProgress), {
+            permanent: true,
+            direction: 'top',
+            offset: [0, -8],
+            className: 'asset-tooltip',
+          })
+          .bindPopup(
+            `<strong>${mission.asset.callsign} — ${mission.asset.name}</strong><br/>Missione: ${mission.missionCode}<br/>Base: ${mission.asset.baseLocation}<br/>Bersaglio: ${mission.targetVesselName}`
+          )
+          .addTo(this.map);
+
+        this.missionOverlays.set(mission.id, {
+          routeLine,
+          targetRing,
+          assetMarker,
+          progress: initialProgress,
+        });
+      }
+    }
+
+    // Rimuove overlay di missioni completate o annullate
+    for (const [id, overlay] of this.missionOverlays.entries()) {
+      if (!activeIds.has(id)) {
+        overlay.routeLine.remove();
+        overlay.targetRing.remove();
+        overlay.assetMarker.remove();
+        this.missionOverlays.delete(id);
+      }
+    }
+  }
+
+  private advanceInterceptors(): void {
+    if (!this.map || this.missionOverlays.size === 0) {
+      return;
+    }
+
+    const vessels = this.stream.vessels();
+    for (const mission of this.missions()) {
+      if (mission.status !== 'IN_PROGRESS') {
+        continue;
+      }
+
+      const overlay = this.missionOverlays.get(mission.id);
+      const target = vessels.find((v) => v.mmsi === mission.targetVesselMmsi);
+      if (!overlay || !target) {
+        continue;
+      }
+
+      const step = Math.max(0.015, Math.min(0.06, mission.asset.maxSpeedKnots / 3500));
+      overlay.progress = Math.min(1, overlay.progress + step);
+
+      const base = this.resolveBaseCoords(mission.asset.baseLocation);
+      const targetPos: L.LatLngTuple = [target.latitude, target.longitude];
+      const assetPos = this.interpolatePos(base, targetPos, overlay.progress);
+
+      overlay.assetMarker.setLatLng(assetPos);
+      overlay.routeLine.setLatLngs([assetPos, targetPos]);
+      overlay.assetMarker.setTooltipContent(this.buildAssetLabel(mission, overlay.progress));
+    }
+  }
+
+  private resolveBaseCoords(baseLocation: string): L.LatLngTuple {
+    const loc = baseLocation.toLowerCase();
+    if (loc.includes('sigonella')) return [37.402, 14.922];
+    if (loc.includes('catania')) return [37.467, 15.066];
+    if (loc.includes('augusta')) return [37.228, 15.220];
+    if (loc.includes('lampedusa')) return [35.500, 12.606];
+    if (loc.includes('taranto')) return [40.464, 17.230];
+    return [37.228, 15.220];
+  }
+
+  private interpolatePos(from: L.LatLngTuple, to: L.LatLngTuple, progress: number): L.LatLngTuple {
+    return [
+      from[0] + (to[0] - from[0]) * progress,
+      from[1] + (to[1] - from[1]) * progress,
+    ];
+  }
+
+  private buildAssetLabel(mission: Mission, progress: number): string {
+    if (mission.status === 'AUTHORIZED') {
+      return `${mission.asset.callsign} · STANDBY`;
+    }
+    return progress >= 1
+      ? `${mission.asset.callsign} · ON TARGET`
+      : `${mission.asset.callsign} · INTERCEPT`;
   }
 
   private vesselColor(v: Vessel): string {

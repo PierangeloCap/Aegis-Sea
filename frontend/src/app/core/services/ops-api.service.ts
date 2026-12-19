@@ -26,6 +26,10 @@ export class OpsApiService {
     return this.http.get<Vessel[]>(`${API_BASE_URL}/api/vessels`);
   }
 
+    resolveVessel(vesselId: number): Observable<Vessel> {
+    return this.http.post<Vessel>(`${API_BASE_URL}/api/vessels/${vesselId}/resolve`, {});
+  }
+
   getZones(): Observable<RestrictedZone[]> {
     return this.http.get<RestrictedZone[]>(`${API_BASE_URL}/api/zones`);
   }

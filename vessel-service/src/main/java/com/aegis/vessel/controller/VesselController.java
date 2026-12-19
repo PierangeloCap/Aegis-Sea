@@ -35,6 +35,11 @@ public class VesselController {
         return ResponseEntity.ok(vesselSimulatorService.getVesselById(id));
     }
 
+    @PostMapping("/vessels/{id}/resolve")
+    public ResponseEntity<VesselDto> resolveVessel(@PathVariable Long id) {
+        return ResponseEntity.ok(vesselSimulatorService.resolveVessel(id));
+    }
+
     @GetMapping("/zones")
     public ResponseEntity<List<RestrictedZoneDto>> getAllRestrictedZones() {
         return ResponseEntity.ok(geofencingService.getAllZones());
