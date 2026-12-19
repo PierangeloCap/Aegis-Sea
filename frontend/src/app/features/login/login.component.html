@@ -1,0 +1,85 @@
+<div class="login-shell">
+  <div class="login-card">
+    <div class="brand">
+      <div class="radar-dot"></div>
+      <div>
+        <h1>AEGIS-SEA</h1>
+        <p class="subtitle">NAVAL TACTICAL COMMAND &amp; CONTROL</p>
+      </div>
+    </div>
+
+    <div class="mode-tabs">
+      <button type="button" [class.active]="mode() === 'login'" (click)="setMode('login')">
+        Accedi
+      </button>
+      <button type="button" [class.active]="mode() === 'register'" (click)="setMode('register')">
+        Nuovo Operatore
+      </button>
+    </div>
+
+    <form (ngSubmit)="onSubmit()" class="auth-form">
+      @if (mode() === 'register') {
+        <label>
+          <span>Nome Completo</span>
+          <input
+            type="text"
+            name="fullName"
+            [(ngModel)]="fullName"
+            placeholder="Es. Com. Mario Rossi"
+            required
+          />
+        </label>
+      }
+
+      <label>
+        <span>Email Operativa</span>
+        <input
+          type="email"
+          name="email"
+          [(ngModel)]="email"
+          placeholder="commander@aegis.mil"
+          required
+        />
+      </label>
+
+      <label>
+        <span>Password</span>
+        <input
+          type="password"
+          name="password"
+          [(ngModel)]="password"
+          placeholder="Minimo 8 caratteri"
+          required
+          minlength="8"
+        />
+      </label>
+
+      @if (mode() === 'register') {
+        <label>
+          <span>Livello di Clearance (Ruolo)</span>
+          <select name="role" [(ngModel)]="role">
+            <option value="OPERATOR">OPERATOR — Sola lettura mappa e alert</option>
+            <option value="COMMANDER">COMMANDER — Intercettazioni e Audit Log</option>
+            <option value="SUPER_ADMIN">SUPER_ADMIN — Amministrazione e Audit Log</option>
+          </select>
+        </label>
+      }
+
+      @if (errorMessage()) {
+        <div class="error-banner">{{ errorMessage() }}</div>
+      }
+
+      <button type="submit" class="submit-btn" [disabled]="loading()">
+        @if (loading()) {
+          Autenticazione in corso...
+        } @else if (mode() === 'login') {
+          Accedi alla Sala Operativa
+        } @else {
+          Registra e Accedi
+        }
+      </button>
+    </form>
+
+    <p class="clearance-note mono">STATELESS JWT · GATEWAY :8080 · CENTRAL MEDITERRANEAN</p>
+  </div>
+</div>
