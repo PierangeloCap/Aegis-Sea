@@ -1,0 +1,30 @@
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: auth-service
+              uri: ${AUTH_SERVICE_URL:http://auth-service:8081}
+              predicates:
+                - Path=/api/auth/**
+
+            - id: vessel-service-rest
+              uri: ${VESSEL_SERVICE_URL:http://vessel-service:8082}
+              predicates:
+                - Path=/api/vessels/**, /api/zones/**, /api/demo/**
+
+            - id: vessel-service-ws
+              uri: ${VESSEL_WS_URL:ws://vessel-service:8082}
+              predicates:
+                - Path=/ws/**, /ws-sockjs/**
+
+            - id: mission-service
+              uri: ${MISSION_SERVICE_URL:http://mission-service:8083}
+              predicates:
+                - Path=/api/missions/**, /api/assets/**
+
+            - id: audit-service
+              uri: ${AUDIT_SERVICE_URL:http://audit-service:8084}
+              predicates:
+                - Path=/api/audit/**
