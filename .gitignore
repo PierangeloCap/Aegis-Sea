@@ -33,3 +33,6 @@ application-prod.yml
 
 #report
 aegis-sea-report.md
+
+# Video
+*.mp4

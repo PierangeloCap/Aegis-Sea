@@ -150,22 +150,6 @@ Defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml), triggered on 
 
 ---
 
-## 2-Minute Live Demo Script (Portfolio & Technical Interviews)
+## Live Demo Script
 
-1. **`0:00 – 0:20` | Full-Stack Architecture & Boot**
-   - Show `docker compose ps` with all **9 containers `healthy`** (private backend network, single Nginx + Gateway entrypoint).
-   - Open `http://localhost`, log in as **`COMMANDER`**, and point out **`STOMP LIVE`**, **`GW UP`**, the 15 live AIS vessels (12 civil green, 3 military patrol cyan), and the 3 PostGIS restricted polygons.
-2. **`0:20 – 0:55` | Scenario 1 & 2 — Traffic + PostGIS Geofencing Intrusion & Interception**
-   - Click **`+ Aggiungi Traffico`** to inject 3 merchant vessels.
-   - Click **`! Simula Intrusione`**: a hostile `Ghost Raider` spawns inside the Red Defense Zone (_Stretto di Sicilia_), triggering a real PostGIS `ST_Contains` alert.
-   - Click the red vessel → **`Autorizza Intercettazione`** (auto-selects fastest available asset, e.g. `UAV-PRED-01` at Sigonella) → open **Missioni & Asset** → click **`Avvia`**.
-   - Watch the map auto-focus as `UAV-PRED-01` flies along the purple vector from Sigonella to **`ON TARGET`**.
-   - Click **`Completa`**: the intruder is escorted out of the Red Zone and turns **green (`NORMAL`)**, while `UAV-PRED-01` returns **`AVAILABLE`**.
-3. **`0:55 – 1:25` | Scenario 3 — Vessel Distress (SAR)**
-   - Click **`▲ Simula Avaria`**: a civil vessel drops to `0.0 kn` (`SUSPICIOUS`, yellow) and raises a distress alert.
-   - Authorize & launch SAR mission → click **`Completa`**: engines restart (`12.5 kn`) and the ship resumes navigation in **green (`NORMAL`)**.
-4. **`1:25 – 1:50` | Immutability & RBAC Security**
-   - Open **Audit Log** to show paginated UTC append-only records (explain compile-time + JPA + HTTP `405` immutability).
-   - Log in as **`OPERATOR`** to demonstrate that interception actions and audit tabs are blocked both in the UI and server-side (`403 Forbidden` at Gateway & service layers).
-5. **`1:50 – 2:00` | CI/CD Verification**
-   - Show the **GitHub Actions** tab with **12/12 green jobs** (85 automated backend tests, Angular 22 build, and 6 multi-stage Docker images).
+https://github.com/user-attachments/assets/030b5ca1-dd7c-4f6a-9af6-49eadb5fb1d0
